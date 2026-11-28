@@ -1,0 +1,4 @@
+interface:
+  display_name: "工作流程记录"
+  short_description: "记录制作步骤与参数，完工后生成专用技能、思维导图和详细流程，供新对话试做。"
+  default_prompt: "用 $record-workflow 记录这次工作，等我说制作完成时，把最终做法打包成专用技能、思维导图和详细流程。"
