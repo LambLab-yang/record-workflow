@@ -18,6 +18,9 @@ def list_projects(root):
     found = False
     for directory, dirs, files in os.walk(root):
         repo = Path(directory)
+        if (repo / ".catalog.lock").is_file():
+            dirs.clear()
+            continue
         has_marker = ".git" in dirs or ".git" in files
         dirs[:] = sorted(d for d in dirs if d not in {".git", "node_modules", ".venv", "__pycache__"})
         if not has_marker or git(repo, "rev-parse", "--is-inside-work-tree") != "true":
