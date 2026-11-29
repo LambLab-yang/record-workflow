@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from urllib.parse import quote
 
 
 DEFAULT_CONFIG = Path.home() / ".config/record-workflow/catalog.json"
@@ -57,6 +58,44 @@ def update_note(path, key, commit, row):
     return f"{before}{START}\n{table}\n{END}{after}"
 
 
+def group_name(args, config, repo):
+    known = config.get("project_groups", {}).get(str(repo))
+    archive = config.get("archive_root")
+    if archive:
+        base = Path(archive).expanduser().resolve()
+        if base in repo.parents and len(repo.relative_to(base).parts) > 1:
+            known = repo.relative_to(base).parts[0]
+    group = args.group or known
+    if known and group != known:
+        raise ValueError(f"此项目已归入 {known}，请先迁移项目再改变分组")
+    if group and (group in {".", ".."} or re.search(r'[\\/:*?"<>|#^\[\]\x00-\x1f]', group)
+                  or group.startswith(".") or group.strip() != group):
+        raise ValueError("分组名称需要是可用的单层文件夹名称")
+    if archive and not group:
+        raise ValueError("请使用 --group 指定该项目的归档分组")
+    return group
+
+
+def group_notes(index, directory, group, key, commit, row):
+    note = directory / group / "项目与版本.md"
+    relative = os.path.relpath(note, index.parent).replace(os.sep, "/")
+    link = f"- [{cell(group)}]({quote(relative)})"
+    first = "<!-- record-workflow:groups -->"
+    last = "<!-- /record-workflow:groups -->"
+    text = index.read_text(encoding="utf-8") if index.exists() else "# 项目与版本清单\n"
+    if first not in text and last not in text:
+        text += f"\n## 项目分组\n\n{first}\n{last}\n"
+    if text.count(first) != 1 or text.count(last) != 1:
+        raise ValueError(f"请检查分组导航标记 {index}")
+    before, rest = text.split(first)
+    links, after = rest.split(last)
+    lines = sorted(set(links.strip().splitlines()) | {link}, key=sort_key)
+    body = update_note(note, key, commit, row)
+    if not note.exists():
+        body = body.replace("# 项目与版本清单", f"# {group} · 项目与版本", 1)
+    return {note: body, index: before + first + "\n" + "\n".join(lines) + "\n" + last + after}
+
+
 def write_note(path, content):
     if path.exists() and path.read_text(encoding="utf-8") == content:
         return
@@ -98,7 +137,16 @@ def update(args, config, views):
            f"`{commit[:8]}` | [打开{cell(entry.suffix.lstrip('.') or '文件')}]({target.as_uri()}) | "
            f"<!-- rw:{key}:{commit} -->")
     paths = {Path(config[k]).expanduser().resolve() for k in ("index", "mirror") if config.get(k)}
-    notes = {path: update_note(path, key, commit, row) for path in paths}
+    group = group_name(args, config, repo)
+    notes = {}
+    for path in paths:
+        if group:
+            directory = path.parent
+            if config.get("archive_root") and config.get("mirror") and path == Path(config["mirror"]).expanduser().resolve():
+                directory = Path(config["archive_root"]).expanduser().resolve()
+            notes.update(group_notes(path, directory, group, key, commit, row))
+        else:
+            notes[path] = update_note(path, key, commit, row)
     if not dest.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
         git(repo, "worktree", "add", "--quiet", "--detach", str(dest), commit)
@@ -123,6 +171,7 @@ def main():
     parser.add_argument("--tag", required=True)
     parser.add_argument("--entry", required=True)
     parser.add_argument("--project")
+    parser.add_argument("--group", help="本地归档和 Obsidian 共用的项目分组")
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
     if not config.get("index") or not config.get("versions"):
