@@ -24,7 +24,7 @@ def list_projects(root):
             continue
         branch = git(repo, "symbolic-ref", "--short", "HEAD") or "游离 HEAD"
         commit = git(repo, "rev-parse", "--short", "--verify", "HEAD") or "尚无提交"
-        tags = git(repo, "tag", "--list", "--sort=-creatordate").splitlines()
+        tags = git(repo, "tag", "--list", "--sort=-version:refname", "--sort=-creatordate").splitlines()
         print(f"{repo}\n  {branch} · {commit} · 最近标签 {tags[0] if tags else '无'}")
         found = True
     if not found:
